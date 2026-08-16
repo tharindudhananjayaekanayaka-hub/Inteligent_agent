@@ -1,4 +1,6 @@
 # simulator.py
+import utils.transport
+import utils.session
 from grid_game import GridHuntGame
 from agent import GreedyGridAgent
 
