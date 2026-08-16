@@ -1,7 +1,7 @@
 # visual_grid_game.py
 import random
 import tkinter as tk
-from agent import SimpleReflexAgent, ModelBasedAgent
+from agent import SimpleReflexAgent, ModelBasedAgent, SearchAgent
 
 class VisualGridHuntGame:
     """A flexible Pacman-style grid environment with support for configurable opponents and larger scales."""
@@ -64,7 +64,11 @@ class VisualGridHuntGame:
         
         return {
             'wall_ahead': wall_ahead,
-            'food_here': food_here
+            'food_here': food_here,
+            'grid_size': (self.width, self.height),
+            'walls': list(self.walls),
+            'all_food': list(self.food_positions),
+            'agent_pos': tuple(self.agent_pos)
         }
 
     def execute_action(self, action: str):
@@ -242,8 +246,9 @@ if __name__ == "__main__":
     root = tk.Tk()
     
     # Choose which agent to run here:
-    agent = SimpleReflexAgent() 
+    # agent = SimpleReflexAgent() 
     # agent = ModelBasedAgent()
+    agent = SearchAgent()
 
     # Try a larger grid size like 12x12 with 15 food and 3 opponents!
     app = GridGameGUI(root, agent=agent, width=12, height=12, num_food=15, num_opponents=0)
