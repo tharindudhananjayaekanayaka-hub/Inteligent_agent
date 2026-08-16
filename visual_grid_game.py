@@ -1,7 +1,7 @@
 # visual_grid_game.py
 import random
 import tkinter as tk
-
+from agent import SimpleReflexAgent, ModelBasedAgent
 
 class VisualGridHuntGame:
     """A flexible Pacman-style grid environment with support for configurable opponents and larger scales."""
@@ -10,6 +10,7 @@ class VisualGridHuntGame:
         self.width = width
         self.height = height
         self.agent_pos = [0, 0]  # Starting position (x, y)
+        self.facing = 'Up'
 
         if custom_walls is not None:
             self.walls = set(custom_walls)
@@ -50,22 +51,49 @@ class VisualGridHuntGame:
         self.collision = False
 
     def get_percept(self) -> dict:
+        x, y = self.agent_pos
+        dx, dy = 0, 0
+        if self.facing == 'Up': dy = 1
+        elif self.facing == 'Down': dy = -1
+        elif self.facing == 'Left': dx = -1
+        elif self.facing == 'Right': dx = 1
+
+        ahead_pos = (x + dx, y + dy)
+        wall_ahead = ahead_pos in self.walls or ahead_pos[0] < 0 or ahead_pos[0] >= self.width or ahead_pos[1] < 0 or ahead_pos[1] >= self.height
+        food_here = tuple(self.agent_pos) in self.food_positions
+        
         return {
-            'agent_pos': list(self.agent_pos),
-            'opponent_positions': [list(op) for op in self.opponents],
-            'smells_food': tuple(self.agent_pos) in self.food_positions,
-            'hit_wall': tuple(self.agent_pos) in self.walls,
-            'smells_toxin': tuple(self.agent_pos) in self.toxic_traps,
-            'collision': self.collision,
-            'score': self.score,
-            'remaining_food': len(self.food_positions)
+            'wall_ahead': wall_ahead,
+            'food_here': food_here
         }
 
     def execute_action(self, action: str):
         self.steps += 1
         new_pos = list(self.agent_pos)
 
-        if action == 'Up':
+        if action == 'turn_left':
+            directions = ['Up', 'Left', 'Down', 'Right']
+            idx = directions.index(self.facing)
+            self.facing = directions[(idx + 1) % 4]
+        elif action == 'turn_right':
+            directions = ['Up', 'Right', 'Down', 'Left']
+            idx = directions.index(self.facing)
+            self.facing = directions[(idx + 1) % 4]
+        elif action == 'move_forward':
+            if self.facing == 'Up':
+                new_pos[1] = min(self.height - 1, new_pos[1] + 1)
+            elif self.facing == 'Down':
+                new_pos[1] = max(0, new_pos[1] - 1)
+            elif self.facing == 'Left':
+                new_pos[0] = max(0, new_pos[0] - 1)
+            elif self.facing == 'Right':
+                new_pos[0] = min(self.width - 1, new_pos[0] + 1)
+        elif action == 'suck':
+            tuple_pos = tuple(self.agent_pos)
+            if tuple_pos in self.food_positions:
+                self.food_positions.remove(tuple_pos)
+                self.score += 20
+        elif action == 'Up':
             new_pos[1] = min(self.height - 1, new_pos[1] + 1)
         elif action == 'Down':
             new_pos[1] = max(0, new_pos[1] - 1)
@@ -80,10 +108,6 @@ class VisualGridHuntGame:
             self.agent_pos = new_pos
 
         tuple_pos = tuple(self.agent_pos)
-        if tuple_pos in self.food_positions:
-            self.food_positions.remove(tuple_pos)
-            self.score += 20
-            
         if tuple_pos in self.toxic_traps:
             self.score -= 15
 
@@ -109,8 +133,9 @@ class VisualGridHuntGame:
 class GridGameGUI:
     """Tkinter wrapper that dynamically scales cell sizes to keep larger grids on screen."""
 
-    def __init__(self, root, width=10, height=10, num_food=12, num_opponents=2, walls=None):
+    def __init__(self, root, agent, width=10, height=10, num_food=12, num_opponents=2, walls=None):
         self.root = root
+        self.agent = agent
         self.root.title("IT3012 - Scalable Multi-Agent Grid Hunt")
 
         self.env = VisualGridHuntGame(width=width, height=height, num_food=num_food, num_opponents=num_opponents,
@@ -183,12 +208,23 @@ class GridGameGUI:
         self.canvas.create_oval(x1, y1, x1 + self.cell_size * 0.7, y1 + self.cell_size * 0.7, fill="#000066",
                                 outline="#1e3a8a")
 
+        # Draw facing direction
+        dx, dy = 0, 0
+        if self.env.facing == 'Up': dy = 1
+        elif self.env.facing == 'Down': dy = -1
+        elif self.env.facing == 'Left': dx = -1
+        elif self.env.facing == 'Right': dx = 1
+        cx, cy = x1 + self.cell_size * 0.35, y1 + self.cell_size * 0.35
+        self.canvas.create_line(cx, cy, cx + dx * self.cell_size * 0.35, cy - dy * self.cell_size * 0.35, fill="white", width=2)
+
+
     def run_loop(self):
         self.btn.config(state="disabled")
 
         def step():
             if not self.env.is_done():
-                action = random.choice(['Up', 'Down', 'Left', 'Right'])
+                percept = self.env.get_percept()
+                action = self.agent.sense_and_act(percept)
                 self.env.execute_action(action)
 
                 self.draw_grid()
@@ -204,6 +240,11 @@ class GridGameGUI:
 
 if __name__ == "__main__":
     root = tk.Tk()
+    
+    # Choose which agent to run here:
+    agent = SimpleReflexAgent() 
+    # agent = ModelBasedAgent()
+
     # Try a larger grid size like 12x12 with 15 food and 3 opponents!
-    app = GridGameGUI(root, width=12, height=12, num_food=15, num_opponents=0)
-    root.mainloop()
+    app = GridGameGUI(root, agent=agent, width=12, height=12, num_food=15, num_opponents=0)
+    root.mainloop()
