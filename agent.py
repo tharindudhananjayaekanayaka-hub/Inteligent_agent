@@ -1,4 +1,6 @@
 # agent.py
+from collections import deque
+import heapq
 
 class SimpleReflexAgent:
     """A simple reflex agent using purely condition-action rules."""
@@ -61,4 +63,92 @@ class ModelBasedAgent:
             directions = ['Up', 'Right', 'Down', 'Left']
             self.facing = directions[(directions.index(self.facing) + 1) % 4]
 
-        return action
+        return action
+
+class SearchAgent:
+    """An agent that plans its path using BFS, DFS, or UCS before taking an action."""
+    def __init__(self):
+        self.plan = []
+        self.active_algo = 'BFS'
+        self.current_pos = (0, 0)
+        
+    def _get_neighbors(self, pos, grid_size, walls):
+        x, y = pos
+        w, h = grid_size
+        neighbors = []
+        for action, (dx, dy) in [('Up', (0, 1)), ('Down', (0, -1)), ('Left', (-1, 0)), ('Right', (1, 0))]:
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in walls:
+                neighbors.append((action, (nx, ny)))
+        return neighbors
+
+    def bfs_search(self, start, goal, grid_size, walls):
+        frontier = deque([(start, [])])
+        reached = set([start])
+        while frontier:
+            node, path = frontier.popleft()
+            if node == goal:
+                return path + ['suck']
+            for action, child in self._get_neighbors(node, grid_size, walls):
+                if child not in reached:
+                    reached.add(child)
+                    frontier.append((child, path + [action]))
+        return []
+
+    def dfs_search(self, start, goal, grid_size, walls):
+        frontier = [(start, [])]
+        reached = set([start])
+        while frontier:
+            node, path = frontier.pop()
+            if node == goal:
+                return path + ['suck']
+            for action, child in self._get_neighbors(node, grid_size, walls):
+                if child not in reached:
+                    reached.add(child)
+                    frontier.append((child, path + [action]))
+        return []
+
+    def ucs_search(self, start, goal, grid_size, walls):
+        frontier = []
+        heapq.heappush(frontier, (0, start, []))
+        reached = {start: 0}
+        while frontier:
+            cost, node, path = heapq.heappop(frontier)
+            if node == goal:
+                return path + ['suck']
+            for action, child in self._get_neighbors(node, grid_size, walls):
+                new_cost = cost + 1
+                if child not in reached or new_cost < reached[child]:
+                    reached[child] = new_cost
+                    heapq.heappush(frontier, (new_cost, child, path + [action]))
+        return []
+
+    def sense_and_act(self, percept: dict) -> str:
+        if not self.plan:
+            all_food = percept['all_food']
+            if not all_food:
+                return 'Stay'
+            
+            start_pos = percept.get('agent_pos', self.current_pos)
+            
+            # Find closest food
+            closest_food = min(all_food, key=lambda f: abs(f[0]-start_pos[0]) + abs(f[1]-start_pos[1]))
+            
+            grid_size = percept['grid_size']
+            walls = set(percept['walls'])
+            
+            if self.active_algo == 'BFS':
+                self.plan = self.bfs_search(start_pos, closest_food, grid_size, walls)
+            elif self.active_algo == 'DFS':
+                self.plan = self.dfs_search(start_pos, closest_food, grid_size, walls)
+            elif self.active_algo == 'UCS':
+                self.plan = self.ucs_search(start_pos, closest_food, grid_size, walls)
+                
+        if self.plan:
+            action = self.plan.pop(0)
+            if action == 'Up': self.current_pos = (self.current_pos[0], self.current_pos[1] + 1)
+            elif action == 'Down': self.current_pos = (self.current_pos[0], self.current_pos[1] - 1)
+            elif action == 'Left': self.current_pos = (self.current_pos[0] - 1, self.current_pos[1])
+            elif action == 'Right': self.current_pos = (self.current_pos[0] + 1, self.current_pos[1])
+            return action
+        return 'Stay'
