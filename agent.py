@@ -1,6 +1,7 @@
 # agent.py
 from collections import deque
 import heapq
+import math
 
 class SimpleReflexAgent:
     """A simple reflex agent using purely condition-action rules."""
@@ -66,10 +67,10 @@ class ModelBasedAgent:
         return action
 
 class SearchAgent:
-    """An agent that plans its path using BFS, DFS, or UCS before taking an action."""
+    """An agent that plans its path using BFS, DFS, UCS, or A* Search before taking an action."""
     def __init__(self):
         self.plan = []
-        self.active_algo = 'BFS'
+        self.active_algo = 'AStar'
         self.current_pos = (0, 0)
         
     def _get_neighbors(self, pos, grid_size, walls):
@@ -81,6 +82,14 @@ class SearchAgent:
             if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in walls:
                 neighbors.append((action, (nx, ny)))
         return neighbors
+
+    def manhattan_distance(self, pos, goal):
+        """Calculates Manhattan distance h(n) = |x1 - x2| + |y1 - y2|."""
+        return abs(pos[0] - goal[0]) + abs(pos[1] - goal[1])
+
+    def euclidean_distance(self, pos, goal):
+        """Calculates Euclidean distance h(n) = sqrt((x1 - x2)^2 + (y1 - y2)^2)."""
+        return math.sqrt((pos[0] - goal[0]) ** 2 + (pos[1] - goal[1]) ** 2)
 
     def bfs_search(self, start, goal, grid_size, walls):
         frontier = deque([(start, [])])
@@ -123,6 +132,38 @@ class SearchAgent:
                     heapq.heappush(frontier, (new_cost, child, path + [action]))
         return []
 
+    def astar_search(self, start_pos, goal_pos, walls, grid_size, heuristic_type='manhattan'):
+        """A* Search algorithm using g(n) + h(n)."""
+        def calculate_heuristic(pos):
+            if heuristic_type == 'euclidean':
+                return self.euclidean_distance(pos, goal_pos)
+            return self.manhattan_distance(pos, goal_pos)
+
+        frontier = []
+        g_cost = 0
+        h_cost = calculate_heuristic(start_pos)
+        f_cost = g_cost + h_cost
+        
+        # Priority Queue element format: (f_cost, g_cost, current_pos, path_taken)
+        heapq.heappush(frontier, (f_cost, g_cost, start_pos, []))
+        reached_states = {start_pos: g_cost}
+
+        while frontier:
+            f_curr, g_curr, current_pos, path_taken = heapq.heappop(frontier)
+
+            if current_pos == goal_pos:
+                return path_taken + ['suck']
+
+            for action, neighbor_pos in self._get_neighbors(current_pos, grid_size, walls):
+                new_g = g_curr + 1
+                if neighbor_pos not in reached_states or new_g < reached_states[neighbor_pos]:
+                    reached_states[neighbor_pos] = new_g
+                    new_h = calculate_heuristic(neighbor_pos)
+                    new_f = new_g + new_h
+                    heapq.heappush(frontier, (new_f, new_g, neighbor_pos, path_taken + [action]))
+
+        return []
+
     def sense_and_act(self, percept: dict) -> str:
         if not self.plan:
             all_food = percept['all_food']
@@ -131,7 +172,7 @@ class SearchAgent:
             
             start_pos = percept.get('agent_pos', self.current_pos)
             
-            # Find closest food
+            # Find closest food using Manhattan distance
             closest_food = min(all_food, key=lambda f: abs(f[0]-start_pos[0]) + abs(f[1]-start_pos[1]))
             
             grid_size = percept['grid_size']
@@ -143,6 +184,8 @@ class SearchAgent:
                 self.plan = self.dfs_search(start_pos, closest_food, grid_size, walls)
             elif self.active_algo == 'UCS':
                 self.plan = self.ucs_search(start_pos, closest_food, grid_size, walls)
+            elif self.active_algo == 'AStar':
+                self.plan = self.astar_search(start_pos, closest_food, walls, grid_size, heuristic_type='manhattan')
                 
         if self.plan:
             action = self.plan.pop(0)
@@ -151,4 +194,5 @@ class SearchAgent:
             elif action == 'Left': self.current_pos = (self.current_pos[0] - 1, self.current_pos[1])
             elif action == 'Right': self.current_pos = (self.current_pos[0] + 1, self.current_pos[1])
             return action
-        return 'Stay'
+        return 'Stay'
+
