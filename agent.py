@@ -1,17 +1,17 @@
-# agent.py
 from collections import deque
 import heapq
 import math
+from logic_engine import KnowledgeBase
 
 class SimpleReflexAgent:
     """A simple reflex agent using purely condition-action rules."""
 
     def sense_and_act(self, percept: dict) -> str:
-        # Example Logic: IF food_here THEN suck; IF wall_ahead THEN turn_left; ELSE move_forward
+        # Condition-Action Rules
         if percept['food_here']:
             return 'suck'
         elif percept['wall_ahead']:
-            return 'turn_left'
+            return 'Left'
         else:
             return 'move_forward'
 
@@ -24,6 +24,7 @@ class ModelBasedAgent:
         # Internal relative tracking since the environment is partially observable
         self.rx, self.ry = 0, 0
         self.facing = 'Up'
+        self.last_action = None
 
     def sense_and_act(self, percept: dict) -> str:
         # 1. Update the state (Transition & Sensor Model)
@@ -44,12 +45,14 @@ class ModelBasedAgent:
         if percept['food_here']:
             action = 'suck'
         elif percept['wall_ahead']:
-            if left_is_visited:
-                action = 'turn_right'
+            if left_is_visited or self.last_action == 'Left':
+                action = 'Right'
             else:
-                action = 'turn_left'
+                action = 'Left'
         else:
             action = 'move_forward'
+
+        self.last_action = action
 
         # 3. Predict the outcome of our action to update our relative tracker for the next step
         if action == 'move_forward':
@@ -57,10 +60,10 @@ class ModelBasedAgent:
             elif self.facing == 'Down': self.ry -= 1
             elif self.facing == 'Left': self.rx -= 1
             elif self.facing == 'Right': self.rx += 1
-        elif action == 'turn_left':
+        elif action in ('turn_left', 'Left'):
             directions = ['Up', 'Left', 'Down', 'Right']
             self.facing = directions[(directions.index(self.facing) + 1) % 4]
-        elif action == 'turn_right':
+        elif action in ('turn_right', 'Right'):
             directions = ['Up', 'Right', 'Down', 'Left']
             self.facing = directions[(directions.index(self.facing) + 1) % 4]
 
@@ -72,14 +75,35 @@ class SearchAgent:
         self.plan = []
         self.active_algo = 'AStar'
         self.current_pos = (0, 0)
+
+        # Lab 5: Initialize Knowledge Base and add domain rules
+        self.kb = KnowledgeBase()
+        self.kb.tell_rule(
+            ['TargetVisible', 'HasDust'],
+            'SafeToEngage'
+        )
+        self.kb.tell_rule(
+            ['SafeToEngage', 'BloodseekerMissing'],
+            'Retreat'
+        )
+
+    def _normalize_args(self, arg3, arg4):
+        """Helper to handle both (grid_size, walls) and (walls, grid_size) argument order."""
+        if isinstance(arg3, (tuple, list)) and len(arg3) == 2 and isinstance(arg3[0], int) and isinstance(arg3[1], int):
+            return arg3, set(arg4) if isinstance(arg4, (tuple, list, set)) else arg4
+        elif isinstance(arg4, (tuple, list)) and len(arg4) == 2 and isinstance(arg4[0], int) and isinstance(arg4[1], int):
+            return arg4, set(arg3) if isinstance(arg3, (tuple, list, set)) else arg3
+        return arg3, arg4
         
     def _get_neighbors(self, pos, grid_size, walls):
+        grid_size, walls = self._normalize_args(grid_size, walls)
         x, y = pos
         w, h = grid_size
+        walls_set = set(walls) if isinstance(walls, (list, tuple)) else walls
         neighbors = []
         for action, (dx, dy) in [('Up', (0, 1)), ('Down', (0, -1)), ('Left', (-1, 0)), ('Right', (1, 0))]:
             nx, ny = x + dx, y + dy
-            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in walls:
+            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in walls_set:
                 neighbors.append((action, (nx, ny)))
         return neighbors
 
@@ -91,20 +115,22 @@ class SearchAgent:
         """Calculates Euclidean distance h(n) = sqrt((x1 - x2)^2 + (y1 - y2)^2)."""
         return math.sqrt((pos[0] - goal[0]) ** 2 + (pos[1] - goal[1]) ** 2)
 
-    def bfs_search(self, start, goal, grid_size, walls):
+    def bfs_search(self, start, goal, arg3, arg4):
+        grid_size, walls = self._normalize_args(arg3, arg4)
         frontier = deque([(start, [])])
         reached = set([start])
         while frontier:
             node, path = frontier.popleft()
             if node == goal:
-                return path + ['suck']
+                return path
             for action, child in self._get_neighbors(node, grid_size, walls):
                 if child not in reached:
                     reached.add(child)
                     frontier.append((child, path + [action]))
         return []
 
-    def dfs_search(self, start, goal, grid_size, walls):
+    def dfs_search(self, start, goal, arg3, arg4):
+        grid_size, walls = self._normalize_args(arg3, arg4)
         frontier = [(start, [])]
         reached = set([start])
         while frontier:
@@ -117,7 +143,8 @@ class SearchAgent:
                     frontier.append((child, path + [action]))
         return []
 
-    def ucs_search(self, start, goal, grid_size, walls):
+    def ucs_search(self, start, goal, arg3, arg4):
+        grid_size, walls = self._normalize_args(arg3, arg4)
         frontier = []
         heapq.heappush(frontier, (0, start, []))
         reached = {start: 0}
@@ -132,8 +159,12 @@ class SearchAgent:
                     heapq.heappush(frontier, (new_cost, child, path + [action]))
         return []
 
-    def astar_search(self, start_pos, goal_pos, walls, grid_size, heuristic_type='manhattan'):
-        """A* Search algorithm using g(n) + h(n)."""
+    def astar_search(self, start_pos, goal_pos, arg3, arg4, heuristic_type='manhattan',
+                     target_visible_cells=None, dust_cells=None, bloodseeker_missing=False,
+                     tile_percepts=None):
+        """A* Search algorithm using g(n) + h(n) integrated with Knowledge Base Forward Chaining."""
+        grid_size, walls = self._normalize_args(arg3, arg4)
+
         def calculate_heuristic(pos):
             if heuristic_type == 'euclidean':
                 return self.euclidean_distance(pos, goal_pos)
@@ -155,6 +186,30 @@ class SearchAgent:
                 return path_taken + ['suck']
 
             for action, neighbor_pos in self._get_neighbors(current_pos, grid_size, walls):
+                # Physical reachability check is already done inside _get_neighbors (grid bounds, not in walls)
+
+                # Lab 5: Knowledge Base Logical Feasibility Check
+                # 1. Clear KB facts before evaluating this tile
+                self.kb.clear_facts()
+
+                # 2. Add percepts for this specific tile
+                if tile_percepts and neighbor_pos in tile_percepts:
+                    for fact in tile_percepts[neighbor_pos]:
+                        self.kb.tell_fact(fact)
+                if target_visible_cells and neighbor_pos in target_visible_cells:
+                    self.kb.tell_fact('TargetVisible')
+                if dust_cells and neighbor_pos in dust_cells:
+                    self.kb.tell_fact('HasDust')
+                if bloodseeker_missing:
+                    self.kb.tell_fact('BloodseekerMissing')
+
+                # 3. Run Forward Chaining inference engine
+                self.kb.forward_chain()
+
+                # 4. Is 'Retreat' derived? If YES -> tile is logically infeasible -> skip
+                if 'Retreat' in self.kb.facts:
+                    continue
+
                 new_g = g_curr + 1
                 if neighbor_pos not in reached_states or new_g < reached_states[neighbor_pos]:
                     reached_states[neighbor_pos] = new_g
@@ -185,7 +240,14 @@ class SearchAgent:
             elif self.active_algo == 'UCS':
                 self.plan = self.ucs_search(start_pos, closest_food, grid_size, walls)
             elif self.active_algo == 'AStar':
-                self.plan = self.astar_search(start_pos, closest_food, walls, grid_size, heuristic_type='manhattan')
+                self.plan = self.astar_search(
+                    start_pos, closest_food, walls, grid_size,
+                    heuristic_type='manhattan',
+                    target_visible_cells=percept.get('target_visible_cells'),
+                    dust_cells=percept.get('dust_cells'),
+                    bloodseeker_missing=percept.get('bloodseeker_missing', False),
+                    tile_percepts=percept.get('tile_percepts')
+                )
                 
         if self.plan:
             action = self.plan.pop(0)

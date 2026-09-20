@@ -153,7 +153,43 @@ class TestPractical4_AStarSearch(unittest.TestCase):
         self.assertEqual(path, [], "A* should return [] when goal is unreachable.")
 
 
+class TestPractical5_KnowledgeBaseAndAStar(unittest.TestCase):
+    """
+    Tests for Practical 5: Knowledge Base & Forward Chaining Integration with A*.
+    """
+
+    def setUp(self):
+        self.search_agent = SearchAgent()
+
+    def test_astar_skips_logically_infeasible_tiles(self):
+        """Test that A* skips tiles where KB derives 'Retreat'."""
+        grid_size = (3, 3)
+        start_pos = (0, 0)
+        goal_pos = (2, 0)
+        walls = []
+
+        # Tile (1, 0) is physically reachable, but logically infeasible because KB derives Retreat
+        target_visible_cells = {(1, 0)}
+        dust_cells = {(1, 0)}
+        bloodseeker_missing = True
+
+        path = self.search_agent.astar_search(
+            start_pos, goal_pos, walls, grid_size,
+            heuristic_type='manhattan',
+            target_visible_cells=target_visible_cells,
+            dust_cells=dust_cells,
+            bloodseeker_missing=bloodseeker_missing
+        )
+
+        self.assertIsNotNone(path)
+        self.assertNotIn((1, 0), path)
+        # Instead of going direct via (1, 0) [2 steps + suck], A* detours around (1, 0) via (0,1)->(1,1)->(2,1)->(2,0)
+        self.assertIn('Up', path)
+        self.assertEqual(path[-1], 'suck')
+
+
 if __name__ == '__main__':
     # Run the test suite
     print("=== IT3012: Intelligent Agents - Autograder Test Suite ===\n")
-    unittest.main(verbosity=2)
+    unittest.main(verbosity=2)
+
